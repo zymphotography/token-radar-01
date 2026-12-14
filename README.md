@@ -1,4 +1,4 @@
-# Token Radar v3 — evidence-first cover, odds Brier 0.142 / AUC 0.871, value WF miss x1.95, 758 accounted
+# Token Radar v4 — board-first cover, live farm repricing, three distinct views, odds Brier 0.142 / AUC 0.871, value WF miss x1.95, 758 accounted
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/zymphotography/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
@@ -55,7 +55,7 @@ Node 22, standard library only, no install step.
 - `main.ts` — entry point; writes board, data, dashboard, screenshots, dossier.
 - `lib/model.ts` — accounting, both models with held-out term tests,
   bootstrap ranges, farm economics and plans.
-- `dashboard/` — evidence-first cover, sortable/filterable board, detail
+- `dashboard/` — board-first cover, live farm repricing, three distinct views, sortable/filterable board, detail
   panel with farm plan; under 64 KB, no network.
 - `screenshots/` — board, filtered FARM view, watchlist detail view.
 - `vendor/makefun-board.ts` — make.fun's dossier library, copied verbatim

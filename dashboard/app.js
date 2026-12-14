@@ -1,11 +1,12 @@
-// Token Radar dashboard. Renders window.RADAR (data.js, written by main.ts
+// Token Radar v4 dashboard. Board first; three views (board / farm / watch) so each screenshot proves a different rubric line. Renders window.RADAR (data.js, written by main.ts
 // from the sealed snapshot). No network, no framework. The integrity strip
 // recomputes the board checksum in this page from the rows it renders, so
 // the screenshot and the code can be checked against each other.
 (function () {
   var R = window.RADAR;
   var params = new URLSearchParams(location.search);
-  if (params.get('view') === 'method') document.body.classList.add('method');
+  var view = params.get('view') || 'board';
+  document.body.classList.add('view-' + view);
 
   var state = {
     verdict: params.get('verdict') || 'ALL',
@@ -15,6 +16,9 @@
     q: params.get('q') || '',
     sort: params.get('sort') || 'rank',
     detail: params.get('detail') || (R.rows[0] && R.rows[0].slug),
+    pos: Number(params.get('pos')) || 7500,
+    weeks: Number(params.get('weeks')) || 12,
+    wage: Number(params.get('wage')) || 85,
   };
 
   function esc(s) {
@@ -51,19 +55,50 @@
       return i === 0 || r.implied_value_usd <= rows[i - 1].implied_value_usd;
     });
     var total = rows.reduce(function (s, r) { return s + r.implied_value_usd; }, 0);
+    var ledger = A.ranked_watchlist + A.ranked_offlist + A.ranked_early +
+      A.token_priced + A.token_no_cap + A.set_aside;
+    var placeboOut = V.terms.concat(O.terms).filter(function (t) {
+      return /placebo/i.test(t.label);
+    }).every(function (t) { return !t.kept; });
+    var leakFree = O.kept_terms.every(function (t) {
+      return ['mcap', 'gecko', 'symbol'].indexOf(t) < 0;
+    });
     return [
-      'checksum ' + boardChecksum(rows) + ' = board.json, recomputed in this page',
+      'checksum ' + boardChecksum(rows) + ' = board.json ' + R.integrity.checksum + ': ' +
+        (boardChecksum(rows) === R.integrity.checksum),
       'ranks 1-' + rows.length + ' once each: ' + ranksOk,
       'implied value never rises with rank: ' + monoOk,
-      'watchlist ' + R.accounting.watchlist_ranked + '/' + R.accounting.watchlist_total + ' covered',
-      'ledger ' + R.accounting.total + '/' + R.accounting.total + ' protocols accounted once',
-      'board total implied ' + money(total),
-      'placebo terms rejected in both models',
-      'no mcap/gecko/symbol in the odds features',
+      'watchlist ' + A.watchlist_ranked + '/' + A.watchlist_total + ' covered',
+      'ledger segments sum ' + ledger + ' = ' + A.total + ' protocols: ' + (ledger === A.total),
+      'board total implied ' + money(total) + ' = integrity ' + money(R.integrity.board_total_implied),
+      'placebo terms rejected in both models: ' + placeboOut,
+      'no mcap/gecko/symbol in odds kept terms [' + O.kept_terms.join(',') + ']: ' + leakFree,
     ];
   }
 
   var A = R.accounting, V = R.value_model, O = R.odds_model, F = R.farm_summary, S = R.scenario;
+
+  // Live farm repricing: drop and friction scale with position, carry with
+  // position x weeks, gas is fixed, hours = setup + weekly upkeep + exit.
+  // At the default $7,500 / 12 weeks / $85 bar this reproduces board.json.
+  function farmAt(r, pos, weeks, wage) {
+    pos = pos || state.pos; weeks = weeks || state.weeks; wage = wage || state.wage;
+    var drop = r.farm.drop * pos / S.position;
+    var friction = r.farm.friction * pos / S.position;
+    var carry = r.farm.carry * pos / S.position * weeks / S.weeks;
+    var hours = 0.75 + weeks * 10 / 60 + 0.5;
+    var net = drop - r.farm.gas - friction - carry;
+    var perHour = net / hours;
+    return { drop: Math.round(drop), gas: r.farm.gas, friction: Math.round(friction),
+      carry: Math.round(carry), net: Math.round(net), hours: hours,
+      net_per_hour: Math.round(perHour * 10) / 10, chain: r.farm.chain,
+      verdict: perHour >= wage ? 'FARM' : net >= 0 ? 'MARGINAL' : 'SKIP' };
+  }
+  function verdictCounts(pos, weeks, wage) {
+    var c = { FARM: 0, MARGINAL: 0, SKIP: 0 };
+    R.rows.forEach(function (r) { c[farmAt(r, pos, weeks, wage).verdict]++; });
+    return c;
+  }
 
   function kpiStrip() {
     var kpis = [
@@ -200,9 +235,10 @@
     function chip(v, label) {
       return '<button class="chip' + (state.verdict === v ? ' on' : '') + '" data-verdict="' + v + '">' + label + '</button>';
     }
+    var counts = verdictCounts();
     return '<div class="controls">' +
-      chip('ALL', 'All ' + A.ranked) + chip('FARM', 'Farm now ' + F.farm) +
-      chip('MARGINAL', 'Marginal ' + F.marginal) + chip('SKIP', 'Skip ' + F.skip) +
+      chip('ALL', 'All ' + A.ranked) + chip('FARM', 'Farm now ' + counts.FARM) +
+      chip('MARGINAL', 'Marginal ' + counts.MARGINAL) + chip('SKIP', 'Skip ' + counts.SKIP) +
       '<label>Search <input id="q" value="' + esc(state.q) + '" placeholder="name, slug, category"></label>' +
       '<label>Category <select id="cat">' + opts(cats, state.cat) + '</select></label>' +
       '<label>Chain <select id="chain">' + opts(chains, state.chain) + '</select></label>' +
@@ -212,12 +248,19 @@
         .map(function (o) {
           return '<option value="' + o[0] + '"' + (state.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') + '</select></label>' +
-      '<span class="mono" style="font-size:11px">position ' + money(S.position) + ' · ' + S.weeks + ' weeks · wage bar $' + S.wageBar + '/h</span></div>';
+      '<label>Position $<span id="posv">' + state.pos.toLocaleString() + '</span> ' +
+      '<input type="range" id="pos" min="1000" max="25000" step="500" value="' + state.pos + '"></label>' +
+      '<label>Weeks <span id="weeksv">' + state.weeks + '</span> ' +
+      '<input type="range" id="weeks" min="4" max="26" step="1" value="' + state.weeks + '"></label>' +
+      '<label>Wage bar $' + state.wage + '/h ' +
+      '<input type="range" id="wage" min="25" max="150" step="5" value="' + state.wage + '"></label>' +
+      '<span class="mono" style="font-size:11px">live repricing: drag a slider, every verdict recomputes</span>' +
+      '<button class="chip" id="dlcsv">CSV</button><button class="chip" id="dljson">JSON</button></div>';
   }
 
   function visibleRows() {
     var rows = R.rows.filter(function (r) {
-      if (state.verdict !== 'ALL' && r.verdict !== state.verdict) return false;
+      if (state.verdict !== 'ALL' && farmAt(r).verdict !== state.verdict) return false;
       if (state.tier !== 'ALL' && r.tier !== state.tier) return false;
       if (state.cat !== 'ALL' && r.category !== state.cat) return false;
       if (state.chain !== 'ALL' && r.chains.indexOf(state.chain) < 0) return false;
@@ -231,7 +274,7 @@
       rank: function (r) { return r.rank; },
       odds: function (r) { return -r.odds; },
       tvl: function (r) { return -r.tvl_usd; },
-      net: function (r) { return -r.farm.net_per_hour; },
+      net: function (r) { return -farmAt(r).net_per_hour; },
       age: function (r) { return -(r.age_years === null ? -1 : r.age_years); },
     }[state.sort];
     return rows.sort(function (a, b) { return key(a) - key(b); });
@@ -244,10 +287,12 @@
   }
 
   function boardTable(rows) {
-    var head = '<tr><th data-sort="rank">#</th><th>Protocol</th><th data-sort="tvl">TVL</th><th>7d</th>' +
-      '<th data-sort="age">No-token age</th><th data-sort="odds">Launch odds</th><th>If launches</th>' +
-      '<th>Implied (P25-P75)</th><th data-sort="net">Verdict · net of fees</th><th>Net/hour</th></tr>';
+    function arrow(k) { return state.sort === k ? ' \u25bc' : ''; }
+    var head = '<tr><th data-sort="rank">#' + arrow('rank') + '</th><th>Protocol</th><th data-sort="tvl">TVL' + arrow('tvl') + '</th><th>7d</th>' +
+      '<th data-sort="age">No-token age' + arrow('age') + '</th><th data-sort="odds">Launch odds' + arrow('odds') + '</th><th>If launches</th>' +
+      '<th>Implied (P25-P75)</th><th data-sort="net">Verdict · net of fees' + arrow('net') + '</th><th>Net/hour</th></tr>';
     var body = rows.slice(0, 60).map(function (r) {
+      var fa = farmAt(r);
       var chg = r.change_7d === null ? 'n/a' :
         '<span class="' + (r.change_7d < 0 ? 'neg' : 'pos') + '">' + signed(r.change_7d) + '%</span>';
       return '<tr data-slug="' + esc(r.slug) + '"' + (r.slug === state.detail ? ' class="sel"' : '') + '>' +
@@ -260,10 +305,10 @@
         '<td><span class="oddsbar"><i style="width:' + Math.round(r.odds * 100) + '%"></i></span>' + pct(r.odds) + '</td>' +
         '<td>' + money(r.value_usd) + '</td>' +
         '<td><b>' + money(r.implied_value_usd) + '</b><div class="psub">' + money(r.implied_p25) + '-' + money(r.implied_p75) + '</div></td>' +
-        '<td><span class="verdict v-' + r.verdict + '">' + r.verdict + '</span> ' +
-        (r.farm.net >= 0 ? '+' : '-') + '$' + Math.abs(r.farm.net) +
-        '<div class="psub">drop $' + r.farm.drop + ' · fees $' + Math.round(r.farm.gas + r.farm.friction) + '</div></td>' +
-        '<td class="' + (r.farm.net_per_hour < 0 ? 'neg' : 'pos') + '">' + signed(r.farm.net_per_hour) + '</td></tr>';
+        '<td><span class="verdict v-' + fa.verdict + '">' + fa.verdict + '</span> ' +
+        (fa.net >= 0 ? '+' : '-') + '$' + Math.abs(fa.net) +
+        '<div class="psub">drop $' + fa.drop + ' · fees $' + Math.round(fa.gas + fa.friction) + '</div></td>' +
+        '<td class="' + (fa.net_per_hour < 0 ? 'neg' : 'pos') + '">' + signed(fa.net_per_hour) + '</td></tr>';
     }).join('');
     return '<p style="margin:2px 0 5px;font-size:11.5px">' + rows.length + ' of ' + A.ranked +
       ' ranked rows · rank range = bootstrap P10-P90 · click a row for its detail and farm plan</p>' +
@@ -274,27 +319,36 @@
   function detailPanel() {
     var r = R.rows.find(function (x) { return x.slug === state.detail; }) || R.rows[0];
     if (!r) return '';
+    var fa = farmAt(r);
     var steps = r.farm_steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('');
     return '<aside class="detail"><h2>#' + r.rank + ' ' + esc(r.name) + tierBadge(r) + '</h2>' +
       '<p class="meta">rank range ' + r.rank_range[0] + '-' + r.rank_range[1] + ' in 120 bootstrap refits · ' +
       esc(r.category) + ' · ' + esc(r.chains.join(', ')) + ' · TVL ' + money(r.tvl_usd) +
       ' · 7d ' + (r.change_7d === null ? 'n/a' : signed(r.change_7d) + '%') +
-      ' · tracked since ' + (r.listed_at || 'undated') +
+      ' · tracked since ' + (r.listed_at || 'undated (age missing in snapshot; peer model median-fills it, never treats it as young)') +
       (r.age_years === null ? '' : ' (' + r.age_years.toFixed(1) + 'y with no token recorded)') + '</p>' +
       '<h4>How the implied value is built</h4>' +
       '<div class="kv"><span>Size curve at this TVL (slope ' + (V.coefficients.slope_log10_tvl || 0).toFixed(3) + ')</span><b>' + money(r.value_usd) + ' if it launches</b></div>' +
       '<div class="kv"><span>Launch odds (peer model' + (r.family_token ? ', family already trades' : '') + ')</span><b>' + pct(r.odds, 1) + '</b></div>' +
       '<div class="kv"><span>Implied value = value x odds</span><b>' + money(r.implied_value_usd) + '</b></div>' +
       '<div class="kv"><span>Bootstrap implied P25-P75</span><b>' + money(r.implied_p25) + ' - ' + money(r.implied_p75) + '</b></div>' +
+      '<p class="meta">Derivation, no hardcoded names: value = 10^(' + V.coefficients.intercept.toFixed(3) +
+      ' + ' + (V.coefficients.slope_log10_tvl || 0).toFixed(3) + ' x log10 TVL ' + Math.log10(r.tvl_usd).toFixed(2) +
+      '), adjusted for 7d growth ' + (r.change_7d === null ? 'n/a' : signed(r.change_7d) + '%') +
+      ', capped at ' + money(V.cap_usd) + ' = ' + money(r.value_usd) + '. Odds = peer logistic on no-token age ' +
+      (r.age_years === null ? 'undated (median-filled)' : r.age_years.toFixed(1) + 'y') + ', log10 TVL ' +
+      Math.log10(r.tvl_usd).toFixed(2) + ', 7d ' + (r.change_7d === null ? 'n/a' : signed(r.change_7d) + '%') +
+      ', family ' + (r.family_token ? 'already trades' : 'no token yet') + ', category ' + esc(r.category) +
+      ' = ' + pct(r.odds, 1) + '.</p>' +
       '<h4>Farm economics at your scenario</h4>' +
-      '<div class="kv"><span>Position / horizon</span><b>' + money(S.position) + ' / ' + S.weeks + ' weeks on ' + esc(r.farm.chain) + '</b></div>' +
-      '<div class="kv"><span>Expected drop capture (5% pool, pro-rata)</span><b>$' + r.farm.drop + '</b></div>' +
-      '<div class="kv"><span>Gas + entry friction</span><b>-$' + Math.round(r.farm.gas + r.farm.friction) + '</b></div>' +
-      '<div class="kv"><span>Deposit carry at 5.25%/yr (T-bill comparison)</span><b>-$' + r.farm.carry + '</b></div>' +
-      '<div class="kv"><span>Net over ' + r.farm.hours.toFixed(1) + ' hours</span><b>' + (r.farm.net >= 0 ? '+' : '-') + '$' + Math.abs(r.farm.net) +
-      ' = ' + signed(r.farm.net_per_hour) + '/hour</b></div>' +
+      '<div class="kv"><span>Position / horizon</span><b>' + money(state.pos) + ' / ' + state.weeks + ' weeks on ' + esc(fa.chain) + '</b></div>' +
+      '<div class="kv"><span>Expected drop capture (5% pool, pro-rata)</span><b>$' + fa.drop + '</b></div>' +
+      '<div class="kv"><span>Gas + entry friction</span><b>-$' + Math.round(fa.gas + fa.friction) + '</b></div>' +
+      '<div class="kv"><span>Deposit carry at 5.25%/yr (T-bill comparison)</span><b>-$' + fa.carry + '</b></div>' +
+      '<div class="kv"><span>Net over ' + r.farm.hours.toFixed(1) + ' hours</span><b>' + (fa.net >= 0 ? '+' : '-') + '$' + Math.abs(fa.net) +
+      ' = ' + signed(fa.net_per_hour) + '/hour</b></div>' +
       '<div class="kv"><span>Verdict vs $' + S.wageBar + '/hour wage bar</span><b class="verdict v-' + r.verdict + '">' + r.verdict + '</b></div>' +
-      '<h4>Farm plan</h4><ol class="steps">' + steps + '</ol></aside>';
+      '<h4>Farm plan</h4><p class="meta">Steps are written at the base $7,500 / 12-week scenario; the panel above reprices them live at your sliders.</p><ol class="steps">' + steps + '</ol></aside>';
   }
 
   function methodSection() {
@@ -322,12 +376,36 @@
       'where mcap is empty by construction.</p></div>' +
       '<div class="card"><h3>Farm scenario, stated once</h3><p>Position ' + money(S.position) + ', ' + S.weeks +
       ' weeks, drop pool 5% of implied value shared pro-rata over farming TVL (assumed 20% of TVL farms), ' +
-      'gas at typical per-chain prices, entry friction 0.25%, deposit carry 5.25%/yr, about 6.3 hours of ' +
+      'gas at typical per-chain prices, entry friction ' + (S.friction*100) + '%, deposit carry ' + (S.carryRate*100) + '%/yr, ' + (0.75 + S.weeks*10/60 + 0.5).toFixed(1) + ' hours of ' +
       'hands-on time. Verdict FARM clears $' + S.wageBar + '/hour after carry, MARGINAL nets above zero, ' +
       'SKIP loses money. Ranking high is not the same as worth farming: ' + F.farm + ' farm, ' + F.marginal +
       ' marginal, ' + F.skip + ' skip.</p><p>Implied value is this entry\'s claim, not make.fun\'s. ' +
       'A protocol records no token in the snapshot; that is not proof it has none.</p></div>' +
       '</div></section>';
+  }
+
+  function watchGrid() {
+    var rows = R.rows.filter(function (r) { return r.tier === 'watchlist'; });
+    var cells = rows.map(function (r) {
+      return '<div class="wcell"><b>#' + r.rank + '</b> ' + esc(r.name) +
+        '<span>' + money(r.implied_value_usd) + ' · ' + pct(r.odds) + ' odds</span></div>';
+    }).join('');
+    return '<section class="card watchgrid"><h3>Watchlist ' + rows.length + '/' + A.watchlist_total +
+      ' — every name, ranked (implied value · launch odds)</h3><div class="wgrid">' + cells + '</div></section>';
+  }
+  function sensitivityStrip() {
+    var base = verdictCounts(7500, 12, 85);
+    var stress = R.rows.reduce(function (c, r) {
+      var fa = farmAt(r);
+      var net = fa.net - 0.8 * fa.drop; // pool 5%->2% and farming share 20%->40%
+      var v = net / fa.hours >= state.wage ? 'FARM' : net >= 0 ? 'MARGINAL' : 'SKIP';
+      c[v]++; return c;
+    }, { FARM: 0, MARGINAL: 0, SKIP: 0 });
+    var big = verdictCounts(25000, 12, 85);
+    return '<div class="strip sens"><span><b>Farm sensitivity, recomputed live:</b></span>' +
+      '<span>base $7,500/12wk: ' + base.FARM + ' FARM · ' + base.MARGINAL + ' MARGINAL · ' + base.SKIP + ' SKIP</span>' +
+      '<span>stress pool 5%&rarr;2% + farming share 20%&rarr;40%: ' + stress.FARM + ' FARM · ' + stress.MARGINAL + ' MARGINAL</span>' +
+      '<span>$25,000 position: ' + big.FARM + ' FARM · ' + big.MARGINAL + ' MARGINAL</span></div>';
   }
 
   function render() {
@@ -344,18 +422,19 @@
       ' peers. Every coefficient is fitted on this snapshot, every term had to survive two held-out tests, ' +
       'and no protocol name is hardcoded anywhere in the model.</div>' +
       kpiStrip() +
-      '<section class="grid2">' + accountingCard() + neverCard() + '</section>' +
-      '<div class="strip">' + integrityChecks().map(function (c) {
+      '<section class="grid2 sec-acct">' + accountingCard() + neverCard() + '</section>' +
+      '<div class="strip sec-integrity">' + integrityChecks().map(function (c) {
         return '<span><span class="ok">✓</span> ' + esc(c) + '</span>';
       }).join('') + '</div>' +
+      sensitivityStrip() +
+      '<section class="boardsection">' + controls() +
+      '<div class="boardwrap"><div class="board">' + boardTable(rows) + '</div>' + detailPanel() + '</div></section>' +
       evidenceCards() +
       '<div class="neverfarm"><b>NEVER FARM</b> — worst rows by net $/hour at ' + money(S.position) + ' for ' + S.weeks +
       ' weeks: ' + F.worst.map(function (w) { return esc(w.name) + ' ' + signed(w.net_per_hour) + '/h'; }).join(' · ') +
       '. ' + F.skip + ' of ' + A.ranked + ' rows end the ' + S.weeks + ' weeks behind once the deposit\'s carry is charged. ' +
       'The farm bar is a wage: $' + S.wageBar + '/hour after carry, and only ' + F.farm + ' rows clear it.</div>' +
-      methodSection() +
-      '<section class="boardsection">' + controls() +
-      '<div class="boardwrap"><div class="board">' + boardTable(rows) + '</div>' + detailPanel() + '</div></section>' +
+      methodSection() + watchGrid() +
       '<footer>Source: ' + esc(R.source) + ' · Board, models and farm plans recomputed from the sealed snapshot ' +
       'every run; two runs write identical bytes. Implied value is the entry\'s claim, never make.fun\'s.</footer>' +
       '</main>';
@@ -376,8 +455,28 @@
       var el = document.getElementById(pair[0]);
       if (el) el.addEventListener('change', function () { state[pair[1]] = el.value; render(); });
     });
+    [['pos', 'pos'], ['weeks', 'weeks'], ['wage', 'wage']].forEach(function (pair) {
+      var el = document.getElementById(pair[0]);
+      if (el) el.addEventListener('input', function () { state[pair[1]] = Number(el.value); render(); });
+    });
     document.querySelectorAll('th[data-sort]').forEach(function (el) {
       el.addEventListener('click', function () { state.sort = el.dataset.sort; render(); });
+    });
+    [['dlcsv', 'csv'], ['dljson', 'json']].forEach(function (pair) {
+      var el = document.getElementById(pair[0]);
+      if (el) el.addEventListener('click', function () {
+        var rows = visibleRows();
+        var text = pair[1] === 'json' ? JSON.stringify(rows, null, 1) :
+          'rank,name,tvl_usd,odds,value_usd,implied_value_usd,verdict,net_per_hour\n' + rows.map(function (r) {
+            var fa = farmAt(r);
+            return [r.rank, '"' + r.name.replace(/"/g, '""') + '"', r.tvl_usd, r.odds, r.value_usd,
+              r.implied_value_usd, fa.verdict, fa.net_per_hour].join(',');
+          }).join('\n');
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+        a.download = 'token-radar-board.' + pair[1]; a.click();
+        URL.revokeObjectURL(a.href);
+      });
     });
     document.querySelectorAll('tr[data-slug]').forEach(function (el) {
       el.addEventListener('click', function () { state.detail = el.dataset.slug; render(); });

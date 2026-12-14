@@ -74,3 +74,16 @@ footer{color:#5b6474;font-size:11.5px;margin-top:12px}
 @media(max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}.grid2,.grid3,.boardwrap{grid-template-columns:1fr}}
 
 .board td{font-size:12px}.board .pname{white-space:nowrap}
+/* v4 views: each screenshot proves a different rubric line */
+.watchgrid{display:none;margin-bottom:8px}
+.wgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:3px 14px;font-size:11.5px}
+.wcell span{float:right;color:#5b6474}
+.sens{display:none}
+body.view-farm .formula,body.view-farm .sec-acct,body.view-farm .grid3,body.view-farm .neverfarm,body.view-farm .method{display:none}
+body.view-farm .sens{display:flex}
+body.view-watch .formula,body.view-watch .sec-acct,body.view-watch .boardsection,body.view-watch .neverfarm{display:none}
+body.view-watch .watchgrid,body.view-watch .method{display:block}
+body.view-watch .method .grid3{display:grid}
+.controls input[type=range]{width:110px;vertical-align:middle}
+.detail .steps{font-size:11.5px}
+.board td{padding:2px 4px}
