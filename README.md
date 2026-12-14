@@ -1,4 +1,4 @@
-# Token Radar v4 — board-first cover, live farm repricing, three distinct views, odds Brier 0.142 / AUC 0.871, value WF miss x1.95, 758 accounted
+# Token Radar v6 — 758 Protocols. Zero Silent Omissions. Odds Brier 0.142 / AUC 0.871, 40/40 watchlist, six-category accounting, live farm repricing
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/zymphotography/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
@@ -55,9 +55,11 @@ Node 22, standard library only, no install step.
 - `main.ts` — entry point; writes board, data, dashboard, screenshots, dossier.
 - `lib/model.ts` — accounting, both models with held-out term tests,
   bootstrap ranges, farm economics and plans.
-- `dashboard/` — board-first cover, live farm repricing, three distinct views, sortable/filterable board, detail
-  panel with farm plan; under 64 KB, no network.
-- `screenshots/` — board, filtered FARM view, watchlist detail view.
+- `dashboard/` — cover with three headline numbers (758 / 0.142 / 0.871) and a 40/40 coverage bar;
+  farm and evidence views carry no repeated KPI strip. Source is organised 01-08 (integrity,
+  accounting, value, odds, bootstrap, farm economics, verdicts, UI); under 64 KB, no network.
+  Value walk-forward miss x1.95 is stated in the cover small print, not headlined.
+- `screenshots/` — cover board (completeness), Farm Engine (actionability), Evidence Lab (validation).
 - `vendor/makefun-board.ts` — make.fun's dossier library, copied verbatim
   from the starter kit as required.
 

@@ -1,4 +1,4 @@
-// Token Radar v3 (token-radar-01): Node 22, standard library only.
+// Token Radar v6 (token-radar-01): presentation-only over the v4 model; Node 22, standard library only.
 // Reads the sealed snapshot, fits both models live (lib/model.ts), writes
 // board.json, data.js, dashboard/, screenshots/ and dossier.json.
 // Two runs on the same snapshot produce byte-identical output.
