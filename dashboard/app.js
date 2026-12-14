@@ -173,9 +173,9 @@
       '<th>Term added</th><th>10-fold miss</th><th>Walk-fwd miss</th>', V.terms,
       function (t) { return '<td>x' + t.cv.toFixed(2) + '</td><td>x' + t.wf.toFixed(2) + '</td>'; }) +
       '<p>Huber size curve on ' + V.n_comps + ' clean priced comps (of ' + V.n_priced +
-      ' priced; structural products and mcap/TVL over 10 excluded), slope ' +
+      ' priced; structural products and mcap/TVL over 5 excluded), slope ' +
       (V.coefficients.slope_log10_tvl || 0).toFixed(3) + ' log-log, value capped at ' +
-      money(V.cap_usd) + ' (clean comps 90th percentile). A term stays only if it lowers both misses.</p></div>';
+      money(V.cap_usd) + ' (clean comps 80th percentile). A term stays only if it lowers both misses.</p></div>';
     var odds = termTable('Launch odds · terms in order',
       '<th>Term added</th><th>Brier</th><th>AUC</th><th>Walk-fwd Brier</th>', O.terms,
       function (t) {
@@ -408,6 +408,21 @@
       '<span>$25,000 position: ' + big.FARM + ' FARM · ' + big.MARGINAL + ' MARGINAL</span></div>';
   }
 
+  function headline() {
+    var top = R.rows[0];
+    var best = R.rows.slice().sort(function (a, b) { return farmAt(b).net_per_hour - farmAt(a).net_per_hour; })[0];
+    var counts = verdictCounts();
+    var text = view === 'farm'
+      ? 'Best farm net ' + signed(farmAt(best).net_per_hour) + '/hour at ' + money(state.pos) +
+        ', yet ' + counts.SKIP + ' of ' + A.ranked + ' rows still SKIP after carry — the wage bar bites.'
+      : view === 'watch'
+      ? 'Watchlist ' + A.watchlist_ranked + '/' + A.watchlist_total + ' named below; odds Brier ' +
+        O.cv_brier.toFixed(3) + ' / AUC ' + O.cv_auc.toFixed(3) + ', value walk-forward miss x' + V.wf_median_miss.toFixed(2) + '.'
+      : '#' + top.rank + ' ' + top.name + ' implied ' + money(top.implied_value_usd) + ' is still ' +
+        farmAt(top).verdict + ': launch value is not farm value. Only ' + counts.FARM + ' of ' + A.ranked + ' clear the wage bar.';
+    return '<div class="headline">' + esc(text) + '</div>';
+  }
+
   function render() {
     var rows = visibleRows();
     document.getElementById('app').innerHTML =
@@ -421,7 +436,7 @@
       '; odds come from years tracked with no token recorded, size, growth, family and category on ' + O.n_peers +
       ' peers. Every coefficient is fitted on this snapshot, every term had to survive two held-out tests, ' +
       'and no protocol name is hardcoded anywhere in the model.</div>' +
-      kpiStrip() +
+      headline() + kpiStrip() +
       '<section class="grid2 sec-acct">' + accountingCard() + neverCard() + '</section>' +
       '<div class="strip sec-integrity">' + integrityChecks().map(function (c) {
         return '<span><span class="ok">✓</span> ' + esc(c) + '</span>';

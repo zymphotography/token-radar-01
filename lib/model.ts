@@ -392,8 +392,8 @@ export function buildRadar(snap: Snapshot) {
   // ---------------------------------------------------------- value model
   const priced = ps.filter((p) => p.mcap_usd !== null && p.mcap_usd > 0);
   const cleanComps = priced.filter((p) =>
-    structuralReason(p) === null && p.mcap_usd! / p.tvl_usd <= 10);
-  const valueCap = quantile(cleanComps.map((p) => p.mcap_usd!), 0.9);
+    structuralReason(p) === null && p.mcap_usd! / p.tvl_usd <= 5); // clean comps: extreme mcap/TVL ratios are not size-curve evidence
+  const valueCap = quantile(cleanComps.map((p) => p.mcap_usd!), 0.8); // 80th pct: the 90th-pct cap never binds on the board
   const yVal = cleanComps.map((p) => Math.log10(p.mcap_usd!));
   const valTermOrder: [string, string][] = [
     ['tvl', 'log10 TVL (size curve)'], ['cat', 'category effects (shrunken)'],
@@ -404,9 +404,9 @@ export function buildRadar(snap: Snapshot) {
   const fitValue = (train: Protocol[], terms: TermSet) => {
     const spec = prepDesign(train, terms, snap.as_of, fam, 4);
     const X = design(train, terms, spec, snap.as_of, fam, false);
-    const pen = penFor(terms, spec.levels, 0.01, 30);
+    const pen = penFor(terms, spec.levels, 2, 30); // ridge pen 2 on continuous terms: slope shrinkage wins walk-forward
     pen[0] = 0;
-    if (terms.has('tvl')) pen[1 + (terms.has('age') ? 2 : 0)] = 0.01;
+    if (terms.has('tvl')) pen[1 + (terms.has('age') ? 2 : 0)] = 2;
     const { beta, scale } = fitHuber(X, train.map((p) => Math.log10(p.mcap_usd!)), pen);
     return { spec, beta, scale };
   };

@@ -1,4 +1,4 @@
-# Token Radar v4 — board-first cover, live farm repricing, three distinct views, odds Brier 0.142 / AUC 0.871, value WF miss x1.95, 758 accounted
+# Token Radar v5 — board-first cover, live farm repricing, three distinct views, odds Brier 0.142 / AUC 0.871, value WF miss x1.95, 758 accounted
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![rank](https://make.fun/badge/token-radar-01/zymphotography/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
